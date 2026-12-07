@@ -38,6 +38,27 @@ from robots.g1_sim.reach_control import response_features
 from robots.g1_sim.root_motion import yaw_of
 
 
+def controller_runtime_versions() -> dict[str, str | None]:
+    """Fingerprint installed runtime packages, including absent optional IK packages."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    versions = {}
+    for name in (
+        "isaacsim",
+        "isaaclab",
+        "torch",
+        "pin",
+        "pin-pink",
+        "onnxruntime",
+        "numpy",
+    ):
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            versions[name] = None
+    return versions
+
+
 def controller_signature(paths: list[Path], settings: dict) -> str:
     """Identify controller contents independently of machine paths and input order."""
     assets = []

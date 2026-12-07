@@ -172,9 +172,11 @@ class InteractiveSession:
             raise RuntimeError("Expected the native GS renderer")
         self.runtime["gs_render"] = self.gs
         self.policy = adapter.make_policies(args, self.runtime, 1)[0]
-        from importlib.metadata import version
-
-        from robots.g1_sim.eef_experience import EefExperience, controller_signature
+        from robots.g1_sim.eef_experience import (
+            EefExperience,
+            controller_runtime_versions,
+            controller_signature,
+        )
 
         sources = [
             Path(__file__).with_name(name)
@@ -208,18 +210,7 @@ class InteractiveSession:
                     (directory / "checkpoint.json").read_text()
                 )["checkpoint_files"],
                 "eef_response_abi": 3,
-                "runtime_versions": {
-                    name: version(name)
-                    for name in (
-                        "isaacsim",
-                        "isaaclab",
-                        "torch",
-                        "pin",
-                        "pin-pink",
-                        "onnxruntime",
-                        "numpy",
-                    )
-                },
+                "runtime_versions": controller_runtime_versions(),
             },
         )
         self.eef_experience = EefExperience(

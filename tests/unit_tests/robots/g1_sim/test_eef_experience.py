@@ -533,3 +533,19 @@ def test_signature_survives_relocation_and_asset_reordering(tmp_path):
     assert controller_signature(paths[0], settings) != controller_signature(
         paths[0], changed
     )
+
+
+def test_runtime_signature_preserves_optional_ik_dependencies(monkeypatch):
+    from importlib import metadata
+
+    from robots.g1_sim.eef_experience import controller_runtime_versions
+
+    def version(name):
+        if name in {"pin", "pin-pink"}:
+            raise metadata.PackageNotFoundError(name)
+        return "installed-version"
+
+    monkeypatch.setattr(metadata, "version", version)
+    result = controller_runtime_versions()
+    assert result["pin"] is None and result["pin-pink"] is None
+    assert result["isaacsim"] == "installed-version"
