@@ -41,7 +41,8 @@ case "$mode" in
     # installed dependency sets. Keep the two CUDA runtimes in separate environments.
     "$repo/.venv/bin/python" -m pip install --no-deps -r "$kit/rpent-requirements.txt"
     "$repo/.venv/bin/python" -m pip install --no-deps -e "$repo"
-    "$sim" -m pip install --no-deps --extra-index-url https://pypi.nvidia.com --extra-index-url https://download.pytorch.org/whl/cu128 -r "$kit/sim-requirements.txt"
+    "$sim" -m pip install --upgrade pip==26.2.2
+    "$sim" -m pip install --no-deps --build-constraint "$kit/build-constraints.txt" --extra-index-url https://pypi.nvidia.com --extra-index-url https://download.pytorch.org/whl/cu128 -r "$kit/sim-requirements.txt"
     "$policy" -m pip install --no-deps --extra-index-url https://download.pytorch.org/whl/cu128 -r "$kit/policy-requirements.txt"
     "$sim" -m pip install --no-deps -e "$station_root/IsaacLab/source/isaaclab"
     "$sim" -m pip install --no-deps -e "$station_root/Zero-HLM"
