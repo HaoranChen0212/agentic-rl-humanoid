@@ -20,13 +20,13 @@ from pathlib import Path
 from string import Formatter
 
 import pytest
+
 from robots.robotwin.robot_spec import (
     MODEL_SPEC,
     ROBOTWIN_CAMERA_NAMES,
     env_runtime_contract,
     vla_runtime_contract,
 )
-
 from rpent.robots import enumerate_robots, get_robot_spec
 from rpent.robots.robot_spec import RobotSpec, RunConfig
 
