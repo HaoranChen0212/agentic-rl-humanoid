@@ -30,6 +30,13 @@ Tool Families
 
 Action primitives advance the environment and trigger observation capture after execution. Perception, memory, and default external MCP tools return their own payload directly without triggering environment state capture. ``finish`` ends the planner loop; task success is determined by the environment's native success criterion or a real-robot operator.
 
+Read Long Text Files
+--------------------
+
+Use ``read_text_file`` to read a long file one page at a time. Pass the returned ``next_offset`` as ``offset`` for the next call, and stop when ``next_offset`` is ``null``. Before combining pages, check that their ``sha256`` values match, because the file may change between reads.
+
+Offsets count decoded characters; negative offsets select text from the end. ``max_chars`` sets a positive character limit per page (default: 40000), but the JSON size limit may shorten the page. Memory access permissions apply to every page.
+
 .. _planner-direct-actions:
 
 Direct Actions

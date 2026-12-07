@@ -287,3 +287,62 @@ Offline regression tests remain in `unit_tests/robots/dual_franka/`.
 See the deployment prerequisites in the
 [English](../docs/source-en/rst_source/real_world_robots/dual_franka.rst) or
 [Chinese](../docs/source-zh/rst_source/real_world_robots/dual_franka.rst) guide.
+
+
+## Zero-HLM G1 (opt-in deployment check)
+
+Requires a provisioned Zero-HLM checkout, separate Isaac and GR00T Python
+environments, local assets, and a compatible checkpoint. Load the existing
+deployment's CUDA environment first. From RPent, set ZEROHLM_ROOT,
+SIM_PYTHON, POLICY_PYTHON and G1_CHECKPOINT to the deployment paths, then run:
+
+```bash
+.venv/bin/python tests/e2e_tests/g1_sim/run_smoke.py \
+  --zerohlm-root "$ZEROHLM_ROOT" --sim-python "$SIM_PYTHON" \
+  --policy-python "$POLICY_PYTHON" --checkpoint "$G1_CHECKPOINT" \
+  --sim-task task1 --sim-row 9 --sim-max-episodes 1 \
+  --sim-timeout-s 600 --output-dir /tmp/rpent-g1-sim-check
+```
+
+Use a fresh output directory. This opt-in check is not wired into the GPU CI
+matrix and does not call an LLM. It exercises the real bridge, toolkit, policy
+and simulator, saves first/final frames, and writes smoke-result.json.
+A completed episode with native failure still passes the integration check.
+Inspect native_success and terminal_reason separately. Cleanup flags and
+process exit codes record termination of owned components.
+
+### Interactive humanoid tools
+
+Using the same deployment variables, run the persistent-session check with an
+existing G1 URDF from the whole-body-control checkout:
+
+```bash
+read -r -p "G1 URDF: " G1_URDF
+.venv/bin/python -m tests.e2e_tests.g1_sim.run_interactive_smoke \
+  --zerohlm-root "$ZEROHLM_ROOT" --sim-python "$SIM_PYTHON" \
+  --policy-python "$POLICY_PYTHON" --checkpoint "$G1_CHECKPOINT" \
+  --sim-interactive --sim-urdf "$G1_URDF" \
+  --sim-task task1 --sim-row 9 --sim-max-episodes 2 \
+  --sim-timeout-s 900 --output-dir /tmp/rpent-g1-interactive-check
+```
+
+The simulator environment must contain NumPy and SciPy. This check exercises
+live RGB-D, historical observations, GR00T chunks, hand commands, dual-arm IK/FK,
+small wrist and waist corrections, reset within one simulator process, and cleanup.
+It records measured tracking errors; IK convergence does not imply target tracking
+or native task success. The machine must have an idle GPU and provisioned assets.
+No LLM or physical robot is used.
+
+
+Task 1 analysis adds offline tests under `tests/unit_tests/robots/g1_sim/test_analysis.py`. Install `.[test,g1-analysis]` to include the real Parquet fixture. Use `python -m robots.g1_sim.collect_task1 --help` for bounded-session GPU collection and resume; its `collection-status.json`, `episodes.jsonl`, per-attempt `recording-complete.json`, and `cleanup.json` distinguish native outcomes, execution errors, video finalization, and cleanup. A running background collection keeps its owned processes alive until completion or a stop request.
+
+G1 native exploration has offline contract tests in
+`tests/unit_tests/robots/g1_sim/test_exploration.py`,
+`test_recovery_oracle.py`, and `test_grasp_verification.py` in the same directory.
+Run `.venv/bin/python -m pytest tests/unit_tests/robots/g1_sim -q`.
+These cover fixed-anchor restoration, unique attempt budgets across native
+sessions, review-before-reset, interrupted-run refusal, local-grasp versus native
+success, memory export, composite path transforms, and continuous grasp evidence.
+The USD geometry test uses an in-memory stage and skips if `pxr` is unavailable.
+No test in this group launches Isaac or consumes a robot experiment attempt;
+full native exploration with Codex and Isaac requires a separately bounded run.

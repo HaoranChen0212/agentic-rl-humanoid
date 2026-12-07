@@ -1,0 +1,52 @@
+# G1 Experiment Workflow
+
+1. Start the requested manifest row and wait for readiness (`get_rollout_status`). In interactive mode, inspect `get_robot_info` and `observe_current` while paused. Terminal episodes require reset before actions, except `begin_placement_validation` may continue native success.
+2. Search `find_task1_repair_skills` and compare category applicability. Locate the failure interval and classify it with `attribute_task1_failure`. Inspect earlier state changes and reviewed evidence; keep candidate causes, supported causes and contradictions distinct. The report routes supported/candidate causes to category skills; an unresolved cause needs evidence before repair selection.
+3. For recorded Task1 interventions, use `restore_to_frame` with analysis recording enabled. Proceed only if `physical_state_matches` and `controller.controller_targets_match` are true. Restore consumes an episode; `exact_restore` remains false because original GR00T RNG and hidden physics contact state are unavailable. `reset` instead returns to a manifest initial state and clears policy history.
+4. Call `plan_task1_repair` with the attribution report and selected cause. Read its category skill, tested scope and evidence updates; the plan records the loaded revision. `get_task1_repair_skill` inspects a category without selecting it. Ground a combination of motions in the current scene, not a fixed coordinate replay. Use `reach_eef` for measured wrist positioning in clear space; pass the desired actual pose without adding a manual offset. Near objects, use one `move_eef_to` segment and reobserve contact geometry. Both use Pink IK and preserve hand openings; the starting orientation is held unless supplied. Inspect `target_reached`, measured errors, posture, object motion and fall state after each action. Check `balance.stop_reason`; joint limits and balance feedback do not ensure collision avoidance.
+5. Check achieved motion, grasp retention, obstacle clearance and current body stability. Native first_grasp Explore requires `verify_grasp` before `groot_act`; if only body stability fails, stabilize and recheck in this attempt. The latest 40 frames determine body stability; falls since closure still block handoff. For other objectives, apply the selected skill's completion checks. Resume the original policy as soon as the repair has restored suitable conditions. Native success remains task success; complete any configured `continue_after_success` before review.
+6. In native Explore, call `review_attempt`: it archives the selected cause/revision, observed effect, local and native outcomes, intervention cost and next change. For a selected skill it also writes a category update to the native memory inbox. Re-select the plan after reset to read the update in the next attempt. Updates label proposed improvements as untested; native memory merge publishes cases after the run. A missing selection must not be replaced by an invented cause. For older fixed-plan records, `review_intervention_attempt` remains the offline review entry. Keep conditions and execution errors separate; do not infer causal improvement or general success rates from repeated trials at one anchor. Use only the authorized budget.
+
+## Coordinates and Tracking
+
+In reference mode, Pink wrist motion and upper-body tools edit a motion reference before SONIC encoding; SONIC controls all body joints. One VLA query seeds each intervention. Matching reference assets are required. Explicit legacy mode uses downstream overrides and separate leg balance.
+
+- World positions are meters; angles are radians unless named degrees; quaternions are wxyz. Wrist targets use `wrist_yaw_link`, not fingertips. Waist rotations are relative joint angles, not whole-body heading commands.
+- Geometry queries use saved `mesh_head` images only, excluding GS backgrounds. Retrieved world targets belong to their source scene.
+- Choose the required correction from measured geometry. `move_eef_to` limits reference velocity to 0.6 rad/s. Reference control pauses for excessive root tilt, drift, height loss or speed. Legacy wrist servos stop on IK failure or excessive tilt. Tracking can miss by centimeters; inspect achieved motion before resuming VLA actions.
+
+## Measured command compensation
+
+Run controller characterization and future calibration through RPent's native Codex planner and robot tools. The RPent agent must compare commanded and measured outcomes, choose each subsequent bounded experiment, and author the reusable findings for the native memory workflow. External launchers may start and monitor RPent, but must not replace its planner with scripted experiment sequences. Keep diagnostic recordings separate from operator-enabled training collection.
+
+The controller response depends on current arm/waist pose, root heading, hand opening, command direction, and whether reference control is entering from VLA or continuing. Across 288 recorded reference moves from 20 recovery samples, median wrist position residual was 13.8 mm; closed-hand moves had a 17.7 mm median versus 12.3 mm with the hand open. These are observational summaries with different motions, not causal estimates or a universal offset.
+
+Use `reach_eef` for a desired actual wrist pose when the entire compensated path has clearance. It uses a small local historical prior only where nearby responses agree, then adapts the commanded position/orientation from measured arrival. The desired world goal remains fixed. Position compensation defaults to at most 25 mm; historical initialization is at most 8 mm. Do not add that offset yourself. Reevaluate geometry after waist/root motion, closure, VLA handoff, or contact. A response from one posture is not transferable by merely copying its world offset.
+
+For a contact-sensitive approach, use `move_eef_to` one segment at a time: compare desired and achieved pose, adjust the next bounded command toward the residual, and check the whole hand and object before closing. A larger offset is not evidence of reachability. Stop on stability guards or stalled improvement; change approach or posture within the existing attempt instead of accumulating compensation. Use the returned report path for full command/arrival traces.
+
+Training export is operator-controlled and disabled by default. Never add `--sim-paired-sft-dir` unless the user explicitly requests collection. Existing analysis recordings and controller response reports remain diagnostic evidence. Successful paired exports use pre-action observations and the actual native SONIC token; downstream joint overrides cannot be labeled as equivalent training actions.
+
+## Task1 Evidence Tools
+
+- `inspect_episode` reads recorded attempts or demo Parquet files; `segment_task1` identifies observable events. Use `find_reference_segments` with an existing reference index and frame window, then `compare_segments`. Matches reflect pre-event posture, not scene equivalence; prefer native-success rollout references. Demo success is unverified and incomplete outcomes are unknown.
+- `compare_grasp_dynamics` aligns closures supplied from segmentation. Review `key_review_window` and images; finger differences can result from contact. `diagnose_episode` proposes correction windows for closures without sustained lift or descent outside the target after lift. Short closures can be inconclusive; `unresolved_failure` means no supported explanation.
+- `judge_critical_regions` ranks review windows, not failure probabilities. Read reconstruction checks, provenance and method limits; offline anchors may precede supporting evidence. Use `export_critical_review` on completed recordings for clips and frame mappings (requires ffmpeg/ffprobe). Context windows may exceed the primary review budget. These tools do not advance simulation.
+
+- For cause classification, call `attribute_task1_failure` with the source and review window. Keep symptoms, supported hypotheses, candidates, contradictions and missing evidence separate; multiple causes may coexist. Add reviewed evidence through a trajectory-hash-bound `review_path`. Visibility requires actual policy inputs; reachability requires a reachability assessment. Inspect later recovery before linking a local event to final failure. This read-only stage does not select or execute repairs.
+
+- For composite repairs, use `plan_task1_repair` to select a versioned method, `measure_task1_repair_state` on each saved observation, and `review_task1_repair_sequence` on the recorded steps. Ground each action from current state; review achieved effect before continuing or handing back to policy. Methods are planning guidance, not executable macros.
+
+- Use `measure_task1_motion_window(trace_path, start_frame, end_frame)` to measure recorded root, wrist and object motion over a frame range. It requires every frame in the inclusive range and measures displacement from its first frame. Use `verify_grasp` for grasp verification; its displacement reference is the pre-closure frame.
+
+Use `move_root(offset_xy=[0.1, 0.0], frame="body", upper_body="hold")` for short planar walking offsets when matched SONIC locomotion-planner assets are available. Body-frame offsets use the initial heading.
+
+In reference mode, `hold` retains measured initial arm angles while the waist follows the gait; `natural` uses the planned upper-body motion. Both preserve hand openings. SONIC tracks the full reference with unchanged gains and continuous history. Actual joint angles and world hand positions can still change.
+
+Inspect measured arrival, stopping reason and stability, then re-observe before grasp planning. The tool has no obstacle planner; keep a clear route.
+
+## Discover and refine repair skills
+
+Before choosing a repair, call `find_task1_repair_skills` and compare applicability across the catalog. Reuse a matching category and its cases. In Explore, create a missing category with `create_task1_repair_skill`: describe the difference from existing causes, evidence, composite actions and completion checks. The saved `SKILL.md` starts as proposed. Reclassify the source with a cited `candidate` or `supports` finding for the new cause before selecting its plan.
+
+After each attempt, include reusable applicability, action changes and limitations in `review_attempt.skill_refinement`. The next plan reads that refinement; native memory merge publishes new definitions and refinements for later runs. The run's attempt budget, grasp gate and native success criterion still apply.

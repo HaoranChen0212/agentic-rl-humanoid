@@ -48,6 +48,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from rpent.planner.base import execute_tool
 from rpent.session import MissingInfo, Payload
 from rpent.session.env_capture import ToolCallCapture
+from rpent.session.request_context import current_mcp_call_id
 from rpent.tools import ToolResult
 from rpent.tools.toolkit import Toolkit
 from rpent.utils.logging import get_logger
@@ -115,85 +116,102 @@ def build_mcp_server(
 
     @mcp_app.call_tool(validate_input=False)
     async def _call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-        nonlocal finished
-        lookup = _strip_mcp_prefix(name)
-        arguments = arguments or {}
-        if finished:
-            tr = ToolResult(data={"error": "The agent session has already finished."})
-            result = types.CallToolResult(**mcp_result(tr))
-        elif state is None or state.get_task() is None:
-            tr = await execute_tool(toolkit, lookup, arguments)
-            result = types.CallToolResult(**mcp_result(tr))
-        else:
-            meta = mcp_app.request_context.meta
-            bridge_id = (
-                meta.model_dump().get("codex_bridge_mcp_call_id")
-                if meta is not None
-                else None
-            )
-            tool_id = state.register_tool_call(
-                planner_id=None,
-                origin="unknown",
-                name=lookup,
-                arguments=Payload("mcp.tool_args", arguments, completeness="complete"),
-                source_ids={"codex_bridge_mcp_call_id": bridge_id}
-                if isinstance(bridge_id, str)
-                else {},
-                missing={
-                    "planner_id": MissingInfo(
-                        "pending", "Waiting for native trace association."
+        meta = mcp_app.request_context.meta
+        bridge_id = (
+            meta.model_dump().get("codex_bridge_mcp_call_id")
+            if meta is not None
+            else None
+        )
+        token = current_mcp_call_id.set(
+            bridge_id if isinstance(bridge_id, str) else None
+        )
+        try:
+            nonlocal finished
+            lookup = _strip_mcp_prefix(name)
+            arguments = arguments or {}
+            if finished:
+                tr = ToolResult(
+                    data={"error": "The agent session has already finished."}
+                )
+                result = types.CallToolResult(**mcp_result(tr))
+            elif state is None or state.get_task() is None:
+                tr = await execute_tool(toolkit, lookup, arguments)
+                result = types.CallToolResult(**mcp_result(tr))
+            else:
+                tool_id = state.register_tool_call(
+                    planner_id=None,
+                    origin="unknown",
+                    name=lookup,
+                    arguments=Payload(
+                        "mcp.tool_args", arguments, completeness="complete"
                     ),
-                    "raw_result": MissingInfo("pending", "Waiting for execution."),
-                    "feedback": MissingInfo("pending", "Waiting for the MCP adapter."),
-                },
-            )
-            capture = ToolCallCapture(state, tool_id)
-            with capture.bind():
-                try:
-                    tr = await execute_tool(toolkit, lookup, arguments)
-                    result = types.CallToolResult(**mcp_result(tr))
-                except BaseException as exc:
-                    if not capture.finished:
-                        capture.finish(
-                            "cancelled"
-                            if isinstance(
-                                exc, (asyncio.CancelledError, KeyboardInterrupt)
+                    source_ids={"codex_bridge_mcp_call_id": bridge_id}
+                    if isinstance(bridge_id, str)
+                    else {},
+                    missing={
+                        "planner_id": MissingInfo(
+                            "pending", "Waiting for native trace association."
+                        ),
+                        "raw_result": MissingInfo("pending", "Waiting for execution."),
+                        "feedback": MissingInfo(
+                            "pending", "Waiting for the MCP adapter."
+                        ),
+                    },
+                )
+                capture = ToolCallCapture(state, tool_id)
+                with capture.bind():
+                    try:
+                        tr = await execute_tool(toolkit, lookup, arguments)
+                        result = types.CallToolResult(**mcp_result(tr))
+                    except BaseException as exc:
+                        if not capture.finished:
+                            capture.finish(
+                                "cancelled"
+                                if isinstance(
+                                    exc, (asyncio.CancelledError, KeyboardInterrupt)
+                                )
+                                else "failed",
+                                f"{type(exc).__name__}: {exc}",
                             )
-                            else "failed",
-                            f"{type(exc).__name__}: {exc}",
+                        state.update_tool_call(
+                            tool_id,
+                            missing={
+                                "feedback": MissingInfo(
+                                    "not_recorded",
+                                    "MCP adapter did not return feedback.",
+                                )
+                            },
                         )
+                        raise
+                    if not capture.finished:
+                        capture.finish("failed", str(tr.data.get("error", "")))
                     state.update_tool_call(
                         tool_id,
-                        missing={
-                            "feedback": MissingInfo(
-                                "not_recorded", "MCP adapter did not return feedback."
-                            )
-                        },
-                    )
-                    raise
-                if not capture.finished:
-                    capture.finish("failed", str(tr.data.get("error", "")))
-                state.update_tool_call(
-                    tool_id,
-                    feedback=Payload(
-                        "mcp.call_tool_result",
-                        result.model_dump(
-                            mode="json", by_alias=True, exclude_none=True
+                        feedback=Payload(
+                            "mcp.call_tool_result",
+                            result.model_dump(
+                                mode="json", by_alias=True, exclude_none=True
+                            ),
+                            completeness="complete",
+                            base64_paths={
+                                f"/content/{index}/data": ""
+                                for index, content in enumerate(result.content)
+                                if isinstance(content, types.ImageContent)
+                            },
                         ),
-                        completeness="complete",
-                        base64_paths={
-                            f"/content/{index}/data": ""
-                            for index, content in enumerate(result.content)
-                            if isinstance(content, types.ImageContent)
-                        },
-                    ),
-                    missing={"feedback": None},
-                )
-        if lookup == "finish" and not tr.is_error and tr.data.get("_finish") is True:
-            finished = True
-        if on_tool_result is not None:
-            on_tool_result(lookup, arguments, tr)
-        return result
+                        missing={"feedback": None},
+                    )
+            if (
+                lookup == "finish"
+                and not tr.is_error
+                and tr.data.get("_finish") is True
+            ):
+                finished = True
+            if on_tool_result is not None:
+                on_tool_result(lookup, arguments, tr)
+            return result
+        finally:
+            current_mcp_call_id.reset(token)
 
     return mcp_app
 

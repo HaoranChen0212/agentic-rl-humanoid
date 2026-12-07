@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import threading
 from functools import partial
 from pathlib import Path
@@ -28,6 +30,7 @@ from rpent.memory import MemoryManager
 from rpent.memory import manager as memory_module
 from rpent.session import EnvState
 from rpent.tools import Toolkit, ToolResult, common, iter_tools, tool
+from rpent.tools.base import MAX_TOOL_TEXT_BYTES
 
 
 class _RecordingEventSink:
@@ -150,8 +153,9 @@ def test_common_file_tools_dispatch_offline_without_capturing_robot_state(
     }
     assert read.data["path"] == str(text_file)
     assert read.data["size"] == len("hello 世界")
-    assert read.data["content"].startswith("hello 世")
-    assert "[TRUNCATED" in read.data["content"]
+    assert read.data["content"] == "hello 世"
+    assert read.data["truncated"] is True
+    assert read.data["next_offset"] == 7
     assert listed.data == {
         "path": str(text_file.parent),
         "count": 1,
@@ -261,6 +265,99 @@ def test_common_file_tools_enforce_memory_manager_boundaries(
     assert published.read_text() == "published"
     assert evaluation.capture_calls == []
     assert exploration.capture_calls == []
+
+
+def test_common_file_pages_reconstruct_large_escaped_text(tmp_path: Path) -> None:
+    toolkit = _ContractToolkit(tmp_path)
+    path = tmp_path / "trace.jsonl"
+    text = ('香蕉🍌 "quoted" \\ slash\n' * 12000) + "tail evidence"
+    path.write_text(text, encoding="utf-8")
+    offset = 0
+    parts = []
+    while True:
+        result = toolkit.execute_tool(
+            "read_text_file",
+            {"path": str(path), "max_chars": 1000000, "offset": offset},
+        )
+        assert not result.is_error
+        encoded = result.to_text()
+        assert len(encoded.encode("utf-8")) <= MAX_TOOL_TEXT_BYTES
+        data = json.loads(encoded)
+        assert data["offset"] == offset
+        assert data["sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
+        assert data["size"] == len(text)
+        parts.append(data["content"])
+        if data["next_offset"] is None:
+            assert not data["truncated"]
+            break
+        assert data["truncated"]
+        assert data["next_offset"] == offset + len(data["content"]) > offset
+        offset = data["next_offset"]
+    assert len(parts) > 1
+    assert "".join(parts) == text
+    assert toolkit.capture_calls == []
+
+
+def test_common_file_pages_tail_eof_and_changed_source(tmp_path: Path) -> None:
+    toolkit = _ContractToolkit(tmp_path)
+    path = tmp_path / "status.txt"
+    path.write_text("prefix 香蕉 end", encoding="utf-8")
+    result = toolkit.execute_tool("read_text_file", {"path": str(path), "offset": -3})
+    assert result.data["content"] == "end"
+    assert result.data["offset"] == 10
+    assert result.data["next_offset"] is None
+    before_hash = result.data["sha256"]
+    path.write_text("changed", encoding="utf-8")
+    changed = toolkit.execute_tool(
+        "read_text_file", {"path": str(path), "max_chars": 3}
+    )
+    assert changed.data["content"] == "cha"
+    assert changed.data["next_offset"] == 3
+    assert changed.data["sha256"] != before_hash
+    eof = toolkit.execute_tool("read_text_file", {"path": str(path), "offset": 999})
+    assert eof.data["content"] == ""
+    assert eof.data["offset"] == len("changed")
+    assert eof.data["next_offset"] is None
+    path.write_text("")
+    empty = toolkit.execute_tool("read_text_file", {"path": str(path), "offset": -40})
+    assert empty.data["content"] == ""
+    assert empty.data["offset"] == 0
+    assert empty.data["next_offset"] is None
+
+
+@pytest.mark.parametrize("max_chars", [0, -1])
+def test_common_file_pages_reject_nonpositive_limits(
+    tmp_path: Path, max_chars: int
+) -> None:
+    toolkit = _ContractToolkit(tmp_path)
+    path = tmp_path / "status.txt"
+    path.write_text("content")
+    result = toolkit.execute_tool(
+        "read_text_file", {"path": str(path), "max_chars": max_chars}
+    )
+    assert result.is_error
+    assert "Expected positive max_chars" in result.data["error"]
+
+
+def test_common_file_pages_preserve_memory_isolation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    repo = tmp_path / "repo"
+    root = repo / "memory" / "libero"
+    foreign = repo / "memory" / "robotwin" / "global" / "secret.md"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_text("foreign tail")
+    root.mkdir(parents=True)
+    link = tmp_path / "escaped.txt"
+    link.symlink_to(foreign)
+    monkeypatch.setattr(memory_module, "get_repo_root", lambda: repo)
+    toolkit = _ContractToolkit(tmp_path / "state", memory=MemoryManager(root))
+    for path in (foreign, link):
+        result = toolkit.execute_tool(
+            "read_text_file", {"path": str(path), "offset": -4, "max_chars": 4}
+        )
+        assert result.is_error
+        assert "another robot's memory is denied" in result.data["error"]
 
 
 @pytest.mark.parametrize(

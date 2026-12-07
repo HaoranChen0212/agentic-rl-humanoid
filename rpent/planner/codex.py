@@ -120,6 +120,8 @@ class CodexPlanner(Planner):
             **self._thread_options,
             "effort": getattr(ReasoningEffort, reasoning_effort),
         }
+        # Thread startup can prewarm inference before the first turn override.
+        self._thread_options["config"] = {"model_reasoning_effort": reasoning_effort}
 
     def solve(
         self,

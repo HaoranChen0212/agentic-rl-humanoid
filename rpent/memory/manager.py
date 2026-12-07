@@ -111,15 +111,17 @@ def _merge_evidence(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
             evidence[key] = sorted(
                 {*old_evidence.get(key, []), *new_evidence.get(key, [])}
             )
-    tasks = {str(cell).rsplit("_s", 1)[0] for cell in cells}
-    confidence = (
-        "verified"
-        if len(cells) >= 3 and len(tasks) >= 2
-        else "probable"
-        if len(cells) >= 2
-        else "single-shot"
-    )
-    return {**old, "evidence": evidence, "confidence": confidence}
+    # Repetition counts do not establish success or validate a changed method.
+    levels = ("single-shot", "probable", "verified")
+    confidence = min((old["confidence"], new["confidence"]), key=levels.index)
+    merged = {**old, "evidence": evidence, "confidence": confidence}
+    if (
+        evidence.get("contradicted_by")
+        or old.get("review_required")
+        or new.get("review_required")
+    ):
+        merged.update(confidence="single-shot", review_required=True)
+    return merged
 
 
 def _has_local_memory(root: Path) -> bool:
@@ -284,6 +286,10 @@ class MemoryManager:
                 if credited:
                     continue
                 merged_metadata = _merge_evidence(old_metadata, metadata)
+                if body.strip() != old_body.strip():
+                    merged_metadata.update(
+                        confidence="single-shot", review_required=True
+                    )
                 destination.write_text(_render(merged_metadata, old_body))
                 result["evidence"] += 1
                 if body.strip() != old_body.strip():

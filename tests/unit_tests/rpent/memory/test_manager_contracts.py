@@ -335,7 +335,8 @@ def test_memory_manager_accumulates_evidence_and_preserves_conflicting_prose(
     assert result["conflicts"] == 1
     assert published_metadata["evidence"]["cells"] == [first_cell, second_cell]
     assert published_metadata["evidence"]["attempts"] == 3
-    assert published_metadata["confidence"] == "probable"
+    assert published_metadata["confidence"] == "single-shot"
+    assert published_metadata["review_required"] is True
     assert "First published prose." in published.read_text()
     conflict = (
         memory_dir
@@ -440,3 +441,44 @@ def test_memory_manager_refuses_to_complete_an_existing_partial_task_pair(
     assert result["task"] == 0
     assert result["skipped"] == ["incomplete existing task audit/recipe pair"]
     assert not (task_dir / f"{cell}_recipe.jsonl").exists()
+
+
+def test_repeated_failed_cells_never_promote_confidence(tmp_path: Path) -> None:
+    manager = MemoryManager(tmp_path / "memory")
+    run = tmp_path / "run"
+    run.mkdir()
+    for cell in ("task0_s0", "task0_s1", "task1_s0", "task2_s0"):
+        draft = manager.root / "_internal/inbox" / cell / "lesson.md"
+        _write_memory_leaf(draft, memory_id="lesson", scope="global", cells=[cell])
+        _, header, body = draft.read_text().split("---", 2)
+        metadata = yaml.safe_load(header)
+        metadata["evidence"].update(solved_seeds=[], failed_seeds=[0])
+        draft.write_text("---\n" + yaml.safe_dump(metadata) + "---\n" + body)
+        manager.merge_memory(cell_tag=cell, run_state_dir=run, solved=False)
+    published = manager.root / "global/lesson.md"
+    metadata = yaml.safe_load(published.read_text().split("---", 2)[1])
+    assert metadata["confidence"] == "single-shot"
+    assert metadata["evidence"]["attempts"] == 4
+    assert len(metadata["evidence"]["cells"]) == 4
+    assert metadata["evidence"]["solved_seeds"] == []
+
+
+def test_counterexample_flags_existing_verified_memory(tmp_path: Path) -> None:
+    manager = MemoryManager(tmp_path / "memory")
+    run = tmp_path / "run"
+    run.mkdir()
+    for cell, contradiction in (("task0_s0", False), ("task1_s0", True)):
+        draft = manager.root / "_internal/inbox" / cell / "lesson.md"
+        _write_memory_leaf(draft, memory_id="lesson", scope="global", cells=[cell])
+        _, header, body = draft.read_text().split("---", 2)
+        metadata = yaml.safe_load(header)
+        metadata["confidence"] = "verified"
+        if contradiction:
+            metadata["evidence"]["contradicted_by"] = [cell]
+        draft.write_text("---\n" + yaml.safe_dump(metadata) + "---\n" + body)
+        manager.merge_memory(cell_tag=cell, run_state_dir=run, solved=False)
+    published = manager.root / "global/lesson.md"
+    metadata = yaml.safe_load(published.read_text().split("---", 2)[1])
+    assert metadata["confidence"] == "single-shot"
+    assert metadata["review_required"] is True
+    assert metadata["evidence"]["contradicted_by"] == ["task1_s0"]

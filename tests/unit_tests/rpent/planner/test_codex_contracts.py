@@ -580,6 +580,41 @@ def test_planner_forwards_configured_service_tier(
     assert fake_codex.thread.turn_prompts[0][1]["service_tier"] == "fast"
 
 
+@pytest.mark.parametrize("effort", ["low", "high"])
+def test_planner_sets_reasoning_effort_before_thread_warmup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    effort: str,
+) -> None:
+    install_fake_backend(monkeypatch)
+    FakeCodex.events = [
+        {
+            "method": "turn/completed",
+            "payload": {"turn": {"status": "completed", "duration_ms": 10}},
+        },
+    ]
+    planner = CodexPlanner(
+        output_dir=str(tmp_path),
+        repo_root=tmp_path,
+        dashboard_events=RecordingSink(),
+        model="gpt-6-astra",
+        reasoning_effort=effort,
+    )
+
+    planner.solve(
+        system_prompt="system rules",
+        user_message="user task",
+        toolkit=FakeToolkit(),
+        max_turns=1,
+    )
+
+    codex = FakeCodex.instances[0]
+    assert codex.thread_options["config"]["model_reasoning_effort"] == effort
+    turn_options = codex.thread.turn_prompts[0][1]
+    assert turn_options["effort"] is getattr(codex_module.ReasoningEffort, effort)
+    assert "config" not in turn_options
+
+
 def test_efe_sandbox_choices_match_the_codex_sdk() -> None:
     from robots.efe.constants import SANDBOX_CHOICES
 

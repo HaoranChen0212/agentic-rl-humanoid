@@ -20,13 +20,13 @@ from pathlib import Path
 from string import Formatter
 
 import pytest
-
 from robots.robotwin.robot_spec import (
     MODEL_SPEC,
     ROBOTWIN_CAMERA_NAMES,
     env_runtime_contract,
     vla_runtime_contract,
 )
+
 from rpent.robots import enumerate_robots, get_robot_spec
 from rpent.robots.robot_spec import RobotSpec, RunConfig
 
@@ -34,6 +34,8 @@ EXPECTED_ROBOTS = (
     "dual_franka",
     "efe",
     "franka",
+    "g1_review",
+    "g1_sim",
     "libero",
     "robocasa",
     "robodojo",
@@ -43,9 +45,16 @@ EXPECTED_ROBOTS = (
 )
 
 # EFE drives one external episode and offers no task switch or reset.
-ROBOTS_WITHOUT_DASHBOARD = ("efe",)
+ROBOTS_WITHOUT_DASHBOARD = ("efe", "g1_review", "g1_sim")
 
 PROMPT_VARIABLES = {
+    "g1_sim": {
+        "task": "task1",
+        "row": 0,
+        "instruction": "Run once.",
+        "memory_dir": "/memory/g1_sim",
+    },
+    "g1_review": {"data_root": "/data", "review_instruction": "Review failure."},
     "yam": {
         "task_id": 1,
         "seed": 0,

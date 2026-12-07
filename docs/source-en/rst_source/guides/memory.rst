@@ -222,6 +222,15 @@ To review drafts before publishing, add ``--no-auto-merge-memory`` to exploratio
 
 Structural validation does not prove real task success. See :doc:`../development/memory` for layout, permissions, and publication rules.
 
+Merging keeps the lower confidence of the existing and incoming notes; adding
+more cells or tasks does not raise it. Contradictory evidence, a review flag,
+or conflicting prose set confidence to ``single-shot`` and mark the published
+note ``review_required``.
+
+If prose conflicts, the published text is preserved and the incoming text is
+archived for review. Raising confidence requires a separate review of the claim,
+its version, applicability and execution evidence.
+
 Other Environments
 ------------------
 

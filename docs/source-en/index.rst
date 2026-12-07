@@ -89,6 +89,7 @@ Choose an environment: :doc:`LIBERO <rst_source/simulators/libero>`, :doc:`RoboC
 
    Memory and Exploration <rst_source/guides/memory>
    Planner Configuration <rst_source/guides/configure_planner>
+   Review Saved G1 Rollouts <rst_source/guides/g1_review>
    Command-Line Reference <rst_source/guides/cli>
    Interactive Usage <rst_source/guides/dashboard>
    Flash Mode <rst_source/guides/flash>
@@ -119,6 +120,7 @@ Choose an environment: :doc:`LIBERO <rst_source/simulators/libero>`, :doc:`RoboC
    RoboDojo <rst_source/simulators/robodojo>
    RoboLab <rst_source/simulators/robolab>
    Embodied First Exam <rst_source/simulators/efe>
+   Zero-HLM G1 <rst_source/simulators/g1_sim>
 
 .. toctree::
    :maxdepth: 2

@@ -16,10 +16,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 from typing import TYPE_CHECKING
 
-from rpent.tools.base import ToolResult, tool
+from rpent.tools.base import MAX_TOOL_TEXT_BYTES, ToolResult, tool
 from rpent.utils.logging import get_output_dir
 
 if TYPE_CHECKING:
@@ -36,29 +38,57 @@ class CommonTools:
         self._file_lock = threading.Lock()
 
     @tool(readonly=True)
-    def read_text_file(self, path: str, max_chars: int = 40000) -> ToolResult:
-        """Read a UTF-8 text file. Use for past recipe JSONLs, audit JSONs, and memory files. Large files are truncated. Published memory is read-only. During exploration, you may write only to your current memory inbox. Memory for other robots is unavailable.
+    def read_text_file(
+        self, path: str, max_chars: int = 40000, offset: int = 0
+    ) -> ToolResult:
+        """Read a bounded UTF-8 text page under the run's memory access policy.
+
+        Continue with next_offset until null. Negative offsets read from the end.
+        Offsets count decoded characters; sha256 identifies the full decoded text.
+        Escaped JSON size can shorten a page below max_chars.
 
         Args:
             path: Absolute or repo-relative path
-            max_chars: Max chars (default 40000)
+            max_chars: Positive maximum page length (default 40000).
+            offset: Character offset; negative values select a tail (default 0).
         """
         resolved = self._memory.authorize_read(path)
+        if max_chars <= 0:
+            raise ValueError(f"Expected positive max_chars, got {max_chars}")
         if not resolved.exists():
             return ToolResult(data={"error": f"file not found: {resolved}"})
         if resolved.is_dir():
             return ToolResult(data={"error": f"is a directory: {resolved}"})
         with self._file_lock:
             text = resolved.read_text(encoding="utf-8", errors="replace")
-        content = text
-        if len(text) > max_chars:
-            content = text[:max_chars] + (
-                f"\n\n[TRUNCATED — file is {len(text)} chars, showed first {max_chars}]"
-            )
-        self._memory.record_read(resolved, content)
-        return ToolResult(
-            data={"path": str(resolved), "size": len(text), "content": content}
-        )
+        start = min(len(text), max(0, offset if offset >= 0 else len(text) + offset))
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+        def page(end: int) -> dict:
+            return {
+                "path": str(resolved),
+                "size": len(text),
+                "offset": start,
+                "next_offset": end if end < len(text) else None,
+                "truncated": end < len(text),
+                "sha256": digest,
+                "content": text[start:end],
+            }
+
+        # Budget the serialized payload so its cursor survives tool transport.
+        low, high = start, min(len(text), start + min(max_chars, MAX_TOOL_TEXT_BYTES))
+        while low < high:
+            end = (low + high + 1) // 2
+            if (
+                len(json.dumps(page(end), indent=2, ensure_ascii=True))
+                <= MAX_TOOL_TEXT_BYTES
+            ):
+                low = end
+            else:
+                high = end - 1
+        data = page(low)
+        self._memory.record_read(resolved, data["content"])
+        return ToolResult(data=data)
 
     @tool(readonly=True)
     def write_text_file(self, path: str, content: str) -> ToolResult:

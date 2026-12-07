@@ -89,6 +89,7 @@ RPent（Recursive Physical Agent）是一个开源框架，用于构建在与物
 
    使用记忆与探索模式 <rst_source/guides/memory>
    规划器配置 <rst_source/guides/configure_planner>
+   回看 G1 采集数据 <rst_source/guides/g1_review>
    命令行参考 <rst_source/guides/cli>
    交互使用 <rst_source/guides/dashboard>
    使用 Flash Mode <rst_source/guides/flash>
@@ -119,6 +120,7 @@ RPent（Recursive Physical Agent）是一个开源框架，用于构建在与物
    RoboDojo <rst_source/simulators/robodojo>
    RoboLab <rst_source/simulators/robolab>
    Embodied First Exam <rst_source/simulators/efe>
+   Zero-HLM G1 <rst_source/simulators/g1_sim>
 
 .. toctree::
    :maxdepth: 2

@@ -455,3 +455,87 @@ def test_http_mcp_rejects_calls_only_after_accepted_finish(
     finally:
         toolkit.close()
         server.stop()
+
+
+@pytest.mark.parametrize("state_mode", ["absent", "idle", "captured"])
+def test_request_identity_crosses_thread_boundary_without_leaking(tmp_path, state_mode):
+    from rpent.session.request_context import current_mcp_call_id
+
+    init_output_dir(tmp_path / "log")
+    state = None if state_mode == "absent" else EnvState(tmp_path / "state")
+    if state_mode == "captured":
+        state.start_task(instruction="Sense.", config=Payload("test", {}))
+    toolkit = Toolkit(
+        dashboard_events=NullDashboardEventSink(),
+        state=state,
+        memory=MemoryManager(tmp_path / "memory"),
+    )
+    rendezvous = threading.Barrier(2)
+
+    @tool(readonly=True)
+    def identity(
+        label: str = "", overlap: bool = False, fail: bool = False
+    ) -> ToolResult:
+        first = current_mcp_call_id.get()
+        if overlap:
+            rendezvous.wait(timeout=5)
+        assert current_mcp_call_id.get() == first
+        assert first == (label or None)
+        if fail:
+            raise ValueError("expected tool failure")
+        return ToolResult(
+            data={"identity": first, "thread": threading.current_thread().name}
+        )
+
+    toolkit.add_tool(identity)
+    observed = []
+    server = HttpMcpServer(
+        toolkit, on_tool_result=lambda *args: observed.append(current_mcp_call_id.get())
+    )
+
+    async def scenario(url):
+        async with httpx.AsyncClient(trust_env=False) as client:
+            async with streamable_http_client(url, http_client=client) as (
+                read,
+                write,
+                _,
+            ):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    results = await asyncio.gather(
+                        *(
+                            session.call_tool(
+                                "identity",
+                                {"label": label, "overlap": True},
+                                meta={"codex_bridge_mcp_call_id": label},
+                            )
+                            for label in ("left", "right")
+                        )
+                    )
+                    assert [
+                        json.loads(r.content[0].text)["identity"] for r in results
+                    ] == ["left", "right"]
+                    assert all(
+                        "mcp-http-server" not in json.loads(r.content[0].text)["thread"]
+                        for r in results
+                    )
+                    assert (
+                        await session.call_tool(
+                            "identity",
+                            {"label": "failure", "fail": True},
+                            meta={"codex_bridge_mcp_call_id": "failure"},
+                        )
+                    ).isError
+                    for meta in (None, {"codex_bridge_mcp_call_id": 10}):
+                        result = await session.call_tool("identity", {}, meta=meta)
+                        assert not result.isError
+                        assert json.loads(result.content[0].text)["identity"] is None
+
+    try:
+        asyncio.run(scenario(server.start()))
+        assert current_mcp_call_id.get() is None
+        assert sorted(x for x in observed if x) == ["failure", "left", "right"]
+        assert observed[-2:] == [None, None]
+    finally:
+        toolkit.close()
+        server.stop()

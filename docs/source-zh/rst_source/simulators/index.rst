@@ -22,3 +22,6 @@
      - 基于 Isaac Lab 的 DROID 操作任务与 Pi0.5 策略。
    * - :doc:`efe`
      - EFE 机器人任务基准；通过 Harbor 运行，涵盖多个任务仿真环境。
+
+   * - :doc:`g1_sim`
+     - 用 GR00T、SONIC 和 Isaac 运行 Zero-HLM G1 任务。

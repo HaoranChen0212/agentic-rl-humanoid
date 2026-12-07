@@ -74,6 +74,8 @@ Documentation = "https://rpent.readthedocs.io/en/latest/"
 "Bug Report" = "https://github.com/RLinf/RPent/issues"
 
 [project.optional-dependencies]
+g1-pink = ["pin-pink==3.1.0", "pin==2.7.0", "qpsolvers==4.13.0", "quadprog==0.1.14"]
+g1-analysis = ["pyarrow>=20,<26", "ruptures==1.1.10"]
 test = [
     "coverage",
     "docutils",
@@ -305,6 +307,7 @@ include = ["rpent*", "robots", "robots.*", "toolkits", "toolkits.*"]
 exclude = ["tests*", "docs*", "examples*", "docker*"]
 
 [tool.setuptools.package-data]
+"robots.g1_sim" = ["controller_response.json", "guides/*.md", "skills/*/SKILL.md", "skills/*/references/*.md"]
 "robots.robodojo" = ["guides/*.md"]
 "rpent.dashboard" = ["*.html", "static/*.css", "static/*.js"]
 "robots.yam" = ["config/*.yaml", "config/*.json", "guides/*.md"]
