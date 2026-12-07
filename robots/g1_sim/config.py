@@ -40,9 +40,13 @@ class SimConfig:
     controller_mode: str = "reference"
     paired_sft_dir: str = ""
     sft_template: str = ""
+    eef_experience_path: str = ""
+    eef_experience_mode: str = "online"
 
     def validate(self) -> None:
         """Reject invalid deployment paths and resource limits."""
+        if self.eef_experience_mode not in {"online", "frozen", "off"}:
+            raise ValueError("Expected EEF experience mode online, frozen, or off")
         if self.task not in {"task1", "task2", "task3"}:
             raise ValueError("Expected task1, task2, or task3")
         if self.controller_mode not in {"reference", "legacy"}:

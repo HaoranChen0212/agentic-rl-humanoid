@@ -62,7 +62,7 @@ class ReferenceContinuation:
 class ReferenceController:
     """Hold hands, edit references, and keep native controller history continuous."""
 
-    def __init__(self, session: object, steps: int) -> None:
+    def __init__(self, session: object, steps: int, seed_path: str = "") -> None:
         self.session = session
         self.initial = session.state()
         self.steps = steps
@@ -81,7 +81,15 @@ class ReferenceController:
         self.codec = session.reference_codec
         self.names = self.codec.names
         continuation = session.reference_continuation
-        if (
+        if seed_path:
+            path = Path(seed_path).expanduser().resolve()
+            with np.load(path, allow_pickle=False) as saved:
+                self.seed = np.asarray(saved["token"], dtype=np.float32).copy()
+            self.base = self.codec.decode(self.seed)
+            self.seed_directory = str(path.parent)
+            self.seed_vla_queries = 0
+            self.seed_source = "replay"
+        elif (
             continuation is not None
             and continuation.step == self.initial["steps"]
             and continuation.run_directory == session.run_dir
@@ -111,6 +119,14 @@ class ReferenceController:
         self.feedback_names = []
         self.reference_bias = np.zeros(29)
         session.slot.chunk = None
+
+    def prediction_context(self) -> dict:
+        """Expose the actual seed and decoded horizon before an EEF prediction."""
+        return {
+            "schema": "g1_eef_reference_context_v1",
+            "token": self.seed.tolist(),
+            "reference": self.base.pack().tolist(),
+        }
 
     def _query_seed(self) -> None:
         from robots.g1_sim.policy_inputs import PolicyInputRecorder

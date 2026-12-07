@@ -61,11 +61,17 @@ def response_features(
 
 
 def estimate_bias(
-    state: dict, arm: str, target: list[float], steps: int, continuous: bool
+    state: dict,
+    arm: str,
+    target: list[float],
+    steps: int,
+    continuous: bool,
+    profile: dict | None = None,
 ) -> dict:
     """Use a small local residual prior only for supported, consistent neighbours."""
-    path = Path(__file__).with_name("controller_response.json")
-    profile = json.loads(path.read_text())
+    if profile is None:
+        path = Path(__file__).with_name("controller_response.json")
+        profile = json.loads(path.read_text())
     version = hashlib.sha256(
         Path(__file__).with_name("reference_control.py").read_bytes()
     ).hexdigest()
@@ -93,6 +99,7 @@ def estimate_bias(
     bias = _clip(_heading(state) @ median * 0.5, 0.008)
     return {
         "offset_m": bias.tolist(),
+        "predicted_tracking_residual_m": (-_heading(state) @ median).tolist(),
         "neighbours": len(nearby),
         "scatter_m": scatter,
         "reason": "bounded_local_prior",

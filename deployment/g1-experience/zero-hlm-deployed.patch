@@ -1,0 +1,50 @@
+diff --git a/runtime/scripts/imitation_learning/robomimic/evaluation_runtime.py b/runtime/scripts/imitation_learning/robomimic/evaluation_runtime.py
+index ddc3fa6..b297115 100644
+--- a/runtime/scripts/imitation_learning/robomimic/evaluation_runtime.py
++++ b/runtime/scripts/imitation_learning/robomimic/evaluation_runtime.py
+@@ -1583,12 +1583,21 @@ def prepare_env(
+     from isaaclab.sim import PinholeCameraCfg
+     import torch
+ 
++    from isaaclab.sensors import Camera
++    from isaaclab.utils.math import create_rotation_matrix_from_view, quat_from_matrix
++
+     camera_cfg = copy.deepcopy(env_cfg.scene.head_camera)
++    camera_cfg.class_type = Camera
+     camera_cfg.prim_path = "{ENV_REGEX_NS}/evaluation_camera"
+-    camera_cfg.offset.pos = (0.0, 0.0, 0.0)
+-    camera_cfg.offset.rot = (1.0, 0.0, 0.0, 0.0)
+-    camera_cfg.offset.convention = "world"
++    # Author the render pose before sensor initialization, including its USD transform.
++    eye = torch.tensor([env_cfg.viewer.eye], dtype=torch.float32)
++    target = torch.tensor([env_cfg.viewer.lookat], dtype=torch.float32)
++    orientation = quat_from_matrix(create_rotation_matrix_from_view(eye, target, "Z"))
++    camera_cfg.offset.pos = tuple(env_cfg.viewer.eye)
++    camera_cfg.offset.rot = tuple(orientation[0].tolist())
++    camera_cfg.offset.convention = "opengl"
+     camera_cfg.data_types = ["rgb"]
++    camera_cfg.update_period = 0.0
+     camera_cfg.width, camera_cfg.height = 960, 720
+     camera_cfg.update_latest_camera_pose = True
+     camera_cfg.spawn = PinholeCameraCfg(
+diff --git a/third_party/diff-surfel-rasterization/cuda_rasterizer/rasterizer_impl.h b/third_party/diff-surfel-rasterization/cuda_rasterizer/rasterizer_impl.h
+index 7245905..34a641c 100644
+--- a/third_party/diff-surfel-rasterization/cuda_rasterizer/rasterizer_impl.h
++++ b/third_party/diff-surfel-rasterization/cuda_rasterizer/rasterizer_impl.h
+@@ -10,6 +10,7 @@
+  */
+ 
+ #pragma once
++#include <cstdint>
+ 
+ #include <iostream>
+ #include <vector>
+diff --git a/third_party/simple-knn/simple_knn.cu b/third_party/simple-knn/simple_knn.cu
+index e72e4c9..df436d0 100644
+--- a/third_party/simple-knn/simple_knn.cu
++++ b/third_party/simple-knn/simple_knn.cu
+@@ -1,3 +1,4 @@
++#include <cfloat>
+ /*
+  * Copyright (C) 2023, Inria
+  * GRAPHDECO research group, https://team.inria.fr/graphdeco

@@ -118,6 +118,8 @@ class InteractiveSession:
         controller_mode: str = "reference",
         paired_sft_dir: str = "",
         sft_template: str = "",
+        eef_experience_path: str = "",
+        eef_experience_mode: str = "online",
     ) -> None:
         import numpy as np
         from evaluation_runner import validate_policy_modalities
@@ -170,6 +172,66 @@ class InteractiveSession:
             raise RuntimeError("Expected the native GS renderer")
         self.runtime["gs_render"] = self.gs
         self.policy = adapter.make_policies(args, self.runtime, 1)[0]
+        from importlib.metadata import version
+
+        from robots.g1_sim.eef_experience import EefExperience, controller_signature
+
+        sources = [
+            Path(__file__).with_name(name)
+            for name in (
+                "reference_control.py",
+                "sonic_reference.py",
+                "pink_motion.py",
+                "interactive_worker.py",
+                "reach_control.py",
+                "root_motion.py",
+            )
+        ]
+        assets = sorted(
+            {
+                *self.policy.models_dir.rglob("*.onnx"),
+                *self.policy.models_dir.rglob("*.yaml"),
+                Path(self.policy.encoder_model_path),
+                Path(self.policy.decoder_model_path),
+                Path(args.checkpoint_dir) / "processor_config.json",
+                Path(args.manifest),
+            }
+        )
+        signature = controller_signature(
+            [*sources, urdf, *assets],
+            {
+                "controller_mode": controller_mode,
+                "control_hz": args.control_hz,
+                "chunk_horizon": args.chunk_horizon,
+                "joint_names": self.runtime["sim_joint_names"],
+                "checkpoint_files": json.loads(
+                    (directory / "checkpoint.json").read_text()
+                )["checkpoint_files"],
+                "eef_response_abi": 3,
+                "runtime_versions": {
+                    name: version(name)
+                    for name in (
+                        "isaacsim",
+                        "isaaclab",
+                        "torch",
+                        "pin",
+                        "pin-pink",
+                        "onnxruntime",
+                        "numpy",
+                    )
+                },
+            },
+        )
+        self.eef_experience = EefExperience(
+            Path(eef_experience_path or directory / "eef-responses.sqlite3").resolve(),
+            signature,
+            eef_experience_mode,
+            historical_prior=json.loads(
+                Path(__file__).with_name("controller_response.json").read_text()
+            )
+            if controller_mode == "reference"
+            else None,
+        )
         self.reset(row)
 
     def get_robot_info(self) -> dict:
@@ -205,6 +267,9 @@ class InteractiveSession:
             if self.controller_mode == "reference"
             else [],
             "paired_sft_enabled": bool(self.paired_sft_dir),
+            "eef_experience_mode": self.eef_experience.mode,
+            "eef_experience_path": str(self.eef_experience.path),
+            "eef_compensation_limit_m": 0.008,
             "collision_aware_ik": False,
             "balance_constrained_ik": False,
             "policy_rgb_depth": False,
@@ -1511,17 +1576,48 @@ class InteractiveSession:
         xyz: list[float],
         quat_wxyz: list[float] | None = None,
         steps: int = 120,
+        compensate_tracking: bool = False,
+        reference_seed_path: str = "",
     ) -> dict:
-        """Move one world wrist with Pink IK, preserving current hand commands."""
+        """Move one wrist for the requested steps and learn its measured response."""
+        from robots.g1_sim.eef_experience import validate_goal
         from robots.g1_sim.pink_motion import PinkFeedback, PinkProcess
 
         if arm in self.arm_smoothers:
             raise ValueError("Reset before combining Pink motion with arm smoothing")
         before = self.state()
+        quat_wxyz = validate_goal(before, arm, xyz, quat_wxyz, steps)
+        continuation = self.reference_continuation
+        continuous = (
+            not reference_seed_path
+            and continuation is not None
+            and continuation.step == before["steps"]
+            and continuation.run_directory == self.run_dir
+        )
+        if compensate_tracking and self.controller_mode != "reference":
+            raise ValueError("Tracking compensation requires reference control")
+        if reference_seed_path and self.controller_mode != "reference":
+            raise ValueError("Reference seed replay requires reference control")
+        control = None
+        reference_context = None
         if self.controller_mode == "reference":
             from robots.g1_sim.reference_control import ReferenceController
 
-            control = ReferenceController(self, steps)
+            control = ReferenceController(self, steps, seed_path=reference_seed_path)
+            reference_context = control.prediction_context()
+        prediction = self.eef_experience.plan(
+            before,
+            arm,
+            xyz,
+            quat_wxyz,
+            steps,
+            continuous,
+            compensate_tracking,
+            reference_context=reference_context,
+        )
+        xyz = prediction["command_xyz"]
+        quat_wxyz = prediction["command_quat_wxyz"]
+        if self.controller_mode == "reference":
             with PinkProcess(
                 self.urdf,
                 arm,
@@ -1544,6 +1640,9 @@ class InteractiveSession:
             result["executed"] = result["executed_steps"] > 0
             result["control_mode"] = "sonic_reference_tracking"
             result["reference_ik"] = plan["reference_ik"]
+            result["eef_response"] = self.eef_experience.record(
+                before, arm, prediction, result
+            )
             write_json(Path(result["action_directory"]) / "result.json", result)
             return result
         joint_commands = None
@@ -1573,6 +1672,9 @@ class InteractiveSession:
             result.update(motion.report(result["state"]))
         result["executed"] = result["executed_steps"] > 0
         result["control_mode"] = "sonic_with_pink_arm_reference"
+        result["eef_response"] = self.eef_experience.record(
+            before, arm, prediction, result
+        )
         write_json(Path(result["action_directory"]) / "result.json", result)
         return result
 
@@ -1712,6 +1814,10 @@ def main() -> None:
     parser.add_argument("--paired-sft-dir", default="")
     parser.add_argument("--sft-template", default="")
     parser.add_argument("--walk-assets", default="")
+    parser.add_argument("--eef-experience-path", default="")
+    parser.add_argument(
+        "--eef-experience-mode", choices=("online", "frozen", "off"), default="online"
+    )
     parser.add_argument(
         "--controller-mode", choices=("reference", "legacy"), default="reference"
     )
@@ -1766,6 +1872,8 @@ def main() -> None:
             options.controller_mode,
             options.paired_sft_dir,
             options.sft_template,
+            options.eef_experience_path,
+            options.eef_experience_mode,
         )
         write_json(options.output / "ready.json", session.state())
         methods = {

@@ -249,6 +249,11 @@ class EpisodeRunner:
                     config.urdf,
                     "--controller-mode",
                     config.controller_mode,
+                    "--eef-experience-mode",
+                    config.eef_experience_mode,
+                    "--eef-experience-path",
+                    config.eef_experience_path
+                    or str(self.output / "eef-responses.sqlite3"),
                     "--owner-pid",
                     str(os.getpid()),
                     *(["--record-analysis"] if config.record_analysis else []),

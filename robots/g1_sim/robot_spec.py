@@ -84,6 +84,12 @@ def _add_cli_args(parser: argparse.ArgumentParser, use_dashboard: bool) -> None:
     parser.add_argument(
         "--sim-controller-mode", choices=("reference", "legacy"), default="reference"
     )
+    parser.add_argument("--sim-eef-experience-path", type=Path)
+    parser.add_argument(
+        "--sim-eef-experience-mode",
+        choices=("online", "frozen", "off"),
+        default="online",
+    )
     parser.add_argument("--sim-recover-source", type=Path)
     parser.add_argument("--sim-recover-frame", type=int)
     parser.add_argument(
@@ -160,6 +166,21 @@ def _settings(args: argparse.Namespace) -> SimConfig:
         interactive=args.sim_interactive,
         record_analysis=args.sim_record_analysis,
         controller_mode=args.sim_controller_mode,
+        eef_experience_mode=args.sim_eef_experience_mode,
+        eef_experience_path=str(
+            (
+                args.sim_eef_experience_path
+                or (
+                    Path(args.memory_dir)
+                    if args.memory_dir
+                    else get_memory_dir("g1_sim")
+                )
+                / "_internal"
+                / "eef-responses.sqlite3"
+            )
+            .expanduser()
+            .resolve()
+        ),
         paired_sft_dir=str(args.sim_paired_sft_dir.expanduser().resolve())
         if args.sim_paired_sft_dir
         else "",

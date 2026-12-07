@@ -202,6 +202,8 @@ def test_native_success_independent_of_local_verdict_and_recipe_scope(tmp_path):
                 "xyz": [0.0, 0.0, 1.0],
                 "quat_wxyz": None,
                 "steps": 120,
+                "compensate_tracking": False,
+                "reference_seed_path": "",
             }
         ]
         result = tk.memory.merge_memory(

@@ -562,6 +562,52 @@ wrist pose and replan if needed. The tool has no collision or contact constraint
 and does not hold the wrist after returning to VLA. ``solve_ik`` remains a
 read-only calculation; ``servo_wrist`` retains its separate feedback backend.
 
+To compensate for tracking error within the requested step budget, set
+``compensate_tracking=True`` on ``move_eef_to``. Supply the wrist pose you want to reach. The tool can adjust the position command by at most 8 mm and its orientation
+by at most 3 degrees, then executes one segment with the requested steps. With
+compensation disabled, it sends the requested pose unchanged. Check clearance for
+both adjustments before enabling compensation.
+
+With ``--sim-eef-experience-mode online`` (the default), each completed EEF segment
+records its starting state, actual reference, command and measured final pose.
+The next call and later sessions retrieve matching records from
+``--sim-eef-experience-path``. The default store is
+``_internal/eef-responses.sqlite3`` under the selected G1 memory directory.
+The tool fits a response model from these records.
+
+The tool matches the controller version, step budget, reference, posture,
+velocity, hand opening and object geometry. It selects a local response model
+using older samples and reserves recent samples to measure prediction error.
+
+Compensation requires sufficient position and orientation coverage and evidence
+that both errors will decrease after allowing for the measured uncertainty.
+Otherwise, the requested pose passes through unchanged.
+
+Old records without the actual reference remain available for analysis but cannot enable compensation.
+Interrupted or unstable segments are retained and excluded from fitting.
+These checks use empirical error estimates; they do not guarantee improvement on
+every call or establish contact safety.
+
+Inspect ``eef_response`` for the desired, commanded, predicted and measured poses,
+training and calibration evidence, and the reason for applying or declining a
+correction. ``eef_response.goal_reached`` reports whether the wrist reached the desired pose;
+``target_reached`` reports whether it reached the commanded pose. Both use
+tolerances of 5 mm and 0.03 rad.
+
+Use ``--sim-eef-experience-mode frozen`` for a read-only snapshot taken at worker
+startup, or ``off`` to disable storage and prediction.
+
+To compare compensated and uncompensated calls, freeze the database before either
+run and exclude test outcomes
+from model selection and compensation. Restore the same state and pass the same
+recorded ``seed.npz`` as ``reference_seed_path`` to both calls; this replays the
+reference token without querying VLA. Hidden contact state is not restored, so
+also measure repeatability.
+
+``reach_eef`` retains its explicit
+multi-segment feedback budget; its internal moves record responses without applying
+this compensation a second time.
+
 The following measurements used ``--sim-controller-mode legacy``.
 
 A bounded Task 1 check restored recorded frame 480 and requested a 1 cm upward

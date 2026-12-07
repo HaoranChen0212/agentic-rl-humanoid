@@ -1,0 +1,16 @@
+{
+  "root": ".",
+  "zerohlm_root": "Zero-HLM",
+  "sim_python": "envs/zerohlm-sim/bin/python",
+  "policy_python": "envs/zerohlm-policy/bin/python",
+  "checkpoint": "Zero-HLM/checkpoints/task1",
+  "urdf": "GR00T-WholeBodyControl/decoupled_wbc/control/robot_model/model_data/g1/g1_29dof.urdf",
+  "walk_assets": "GR00T-WholeBodyControl/decoupled_wbc/sim2mujoco/resources/robots/g1",
+  "anchor": "experience-bootstrap/anchor",
+  "reference_seed": "experience-bootstrap/seed.npz",
+  "experience": "experience/eef-responses.sqlite3",
+  "output": "experience/runs",
+  "plan": "RPent/deployment/g1-experience/plan.json",
+  "codex_bin": "codex",
+  "model": "gpt-6-astra"
+}

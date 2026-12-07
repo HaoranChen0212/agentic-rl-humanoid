@@ -90,6 +90,7 @@ Choose an environment: :doc:`LIBERO <rst_source/simulators/libero>`, :doc:`RoboC
    Memory and Exploration <rst_source/guides/memory>
    Planner Configuration <rst_source/guides/configure_planner>
    Review Saved G1 Rollouts <rst_source/guides/g1_review>
+   Collect G1 Controller Experience <rst_source/guides/g1_experience_station>
    Command-Line Reference <rst_source/guides/cli>
    Interactive Usage <rst_source/guides/dashboard>
    Flash Mode <rst_source/guides/flash>

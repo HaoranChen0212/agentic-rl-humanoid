@@ -359,3 +359,41 @@ def test_balance_assets_reject_lfs_pointers_before_launch(deployment):
     )
     with pytest.raises(ValueError, match="Git LFS pointer"):
         config.validate()
+
+
+@pytest.mark.parametrize("mode", ["online", "frozen", "off"])
+def test_eef_experience_cli_binds_persistent_store_to_worker_config(
+    deployment, tmp_path, mode
+):
+    spec = get_robot_spec()
+    parser = ArgumentParser()
+    spec.add_cli_args(parser, False)
+    parser.add_argument("--output-dir")
+    parser.add_argument("--memory-dir")
+    arguments = [
+        "--zerohlm-root",
+        str(deployment),
+        "--sim-python",
+        sys.executable,
+        "--policy-python",
+        sys.executable,
+        "--checkpoint",
+        str(deployment / "checkpoint"),
+        "--output-dir",
+        str(tmp_path / "run"),
+        "--memory-dir",
+        str(tmp_path / "memory"),
+        "--sim-eef-experience-mode",
+        mode,
+    ]
+    config = spec.parse_config(parser.parse_args(arguments))
+    settings = config.task_desc["deployment"]
+    assert settings["eef_experience_mode"] == mode
+    assert settings["eef_experience_path"] == str(
+        tmp_path / "memory/_internal/eef-responses.sqlite3"
+    )
+    explicit = tmp_path / "fixed.sqlite3"
+    config = spec.parse_config(
+        parser.parse_args([*arguments, "--sim-eef-experience-path", str(explicit)])
+    )
+    assert config.task_desc["deployment"]["eef_experience_path"] == str(explicit)

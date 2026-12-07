@@ -464,9 +464,19 @@ class G1SimToolkit(Toolkit):
         xyz: list[float],
         quat_wxyz: list[float] | None = None,
         steps: int = 120,
+        compensate_tracking: bool = False,
+        reference_seed_path: str = "",
     ) -> ToolResult:
         """Move wrist_yaw_link with Pink IK in world meters (20..160 steps).
 
+        Set compensate_tracking=True when xyz is the desired actual arrival:
+        use calibrated local responses to adjust one pose command by at most
+        8 mm and 3 degrees, preserving steps. False sends the pose unchanged. Inspect
+        eef_response for goal/command/actual/prediction errors and support.
+        Every completed segment updates online experience. Frozen mode reads a
+        fixed snapshot. Unsupported corrections pass through unchanged; inspect clearance.
+        For controlled comparisons, reference_seed_path replays a recorded seed.npz
+        instead of querying VLA. Use the same seed and restored state for both arms.
         Omitted wxyz orientation holds the starting orientation. Preserve both
         hand openings; maximum displacement 0.15 m, rotation 45 degrees. Check
         target_reached and actual errors; no collision or balance guarantee.
@@ -474,7 +484,13 @@ class G1SimToolkit(Toolkit):
         native SONIC tracks the full body without downstream motor overrides.
         """
         return self._command(
-            "move_eef_to", arm=arm, xyz=xyz, quat_wxyz=quat_wxyz, steps=steps
+            "move_eef_to",
+            arm=arm,
+            xyz=xyz,
+            quat_wxyz=quat_wxyz,
+            steps=steps,
+            compensate_tracking=compensate_tracking,
+            reference_seed_path=reference_seed_path,
         )
 
     @tool()

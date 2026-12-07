@@ -37,7 +37,23 @@ their own measured completion conditions before original-policy continuation.
 Do not require or schedule untreated-policy or hold-only comparison trials unless
 the user explicitly requests them. Holding is allowed when it addresses the failure.
 This workflow takes precedence over older memory recommending mandatory controls.
-Follow tool schemas for arguments and limits.
+For EEF motion with a fixed step budget, call move_eef_to with the desired actual
+xyz and compensate_tracking=True after checking clearance for the bounded offset.
+Inspect eef_response: it separates desired goal, sent command, prediction and actual
+arrival. Each completed call supplies experience for later matching states, including
+later sessions in online mode. Predictions condition on the actual reference;
+training samples select a local response model and separate calibration samples
+measure its errors. Corrections are limited to 8 mm and 3 degrees and require
+support for improvement in both pose metrics. Inspect training_evidence,
+calibration_evidence and reason. For independent comparisons, freeze the database,
+restore the same state and replay the same reference seed before both arms;
+exclude test outcomes from model selection. Unsupported contexts receive zero
+compensation. Use compensate_tracking=False for an explicitly chosen command or
+contact-sensitive motion. Keep the requested step budget; never add steps merely
+to make tracking look more accurate. Multiple calls remain separate decisions after
+observation. reach_eef has its own iterative feedback and must not receive an outer
+tracking offset. Learning improves available evidence, not guaranteed accuracy on
+every call. Follow tool schemas for arguments and limits.
 For Task1 failures, first find_task1_repair_skills and compare applicability.
 Reuse a matching skill via get_task1_repair_skill and plan_task1_repair after
 attribution. If existing causes do not explain the evidence, Explore can call
@@ -89,10 +105,10 @@ the full body throughout the intervention. Consecutive reference tools retain
 the applied reference; only entry queries VLA. set_gripper holds the body reference
 while moving the fingers. Native VLA execution releases reference ownership.
 Inspect target_reached, measured tracking and stability after each call. Precise
-wrist and short root positioning use measured feedback. In clear space, use
-reach_eef or reach_root with the desired actual goal; the tools adapt bounded
-command offsets. Near contact, use a single move_eef_to segment and inspect
-geometry before further compensation within the same attempt. Legacy mode uses separate
+wrist positioning at a fixed budget uses one move_eef_to segment with
+compensate_tracking=True where clearance permits. Choose reach_eef only when an
+explicit multi-segment budget is intended; reach_root handles short root goals.
+Near contact, inspect geometry before further compensation in the same attempt. Legacy mode uses separate
 balance control and requires --sim-walk-assets.
 Use get_scene_state for simulator object/root poses and table geometry. When
 useful, call plan_grasp_approach with calibrated object/wrist grasp offsets to

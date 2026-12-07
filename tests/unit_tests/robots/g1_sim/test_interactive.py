@@ -294,6 +294,7 @@ def test_robot_info_reports_configured_balance_controller(walk_assets, expected)
         "robot": SimpleNamespace(body_names=["torso_link"]),
     }
     session.walk_assets = walk_assets
+    session.eef_experience = SimpleNamespace(mode="off", path=Path("unused.sqlite3"))
 
     info = session.get_robot_info()
 
