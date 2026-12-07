@@ -202,4 +202,3 @@ websockets==12.0
 wheel==0.45.1
 wrapt==1.16.0
 yarl==1.18.3
-zerohlm-bench==0.1.0

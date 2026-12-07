@@ -44,6 +44,7 @@ case "$mode" in
     "$sim" -m pip install --no-deps --extra-index-url https://pypi.nvidia.com --extra-index-url https://download.pytorch.org/whl/cu128 -r "$kit/sim-requirements.txt"
     "$policy" -m pip install --no-deps --extra-index-url https://download.pytorch.org/whl/cu128 -r "$kit/policy-requirements.txt"
     "$sim" -m pip install --no-deps -e "$station_root/IsaacLab/source/isaaclab"
+    "$sim" -m pip install --no-deps -e "$station_root/Zero-HLM"
     "$sim" -m pip install --no-deps --no-build-isolation "$station_root/Zero-HLM/third_party/diff-surfel-rasterization" "$station_root/Zero-HLM/third_party/simple-knn"
     "$policy" "$station_root/Zero-HLM/scripts/setup_groot.py" --python "$policy"
     "$sim" -c 'import torch, pinocchio, pink, onnxruntime, diff_surfel_rasterization, simple_knn._C; print("simulator dependencies imported")'
