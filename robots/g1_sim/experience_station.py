@@ -48,7 +48,12 @@ def load_config(path: Path) -> dict:
     config = json.loads(path.read_text())
     root = (path.resolve().parent / Path(config["root"]).expanduser()).resolve()
     for key in PATH_KEYS:
-        config[key] = str((root / Path(config[key]).expanduser()).resolve())
+        target = root / Path(config[key]).expanduser()
+        config[key] = str(
+            target.absolute()
+            if key in {"sim_python", "policy_python"}
+            else target.resolve()
+        )
     config["plan"] = str((path.resolve().parent / config["plan"]).resolve())
     return config
 
@@ -87,7 +92,7 @@ def prepare(config: dict) -> tuple[dict, str]:
     plan.update(source=config["anchor"], reference_seed=config["reference_seed"])
     prompt = f"""Collect controller response experience in simulation using ONLY native RPent robot tools.
 Use the fixed protocol below. Shell/Python/RPC must never execute robot actions. Do not edit code or databases.
-Start one rollout at row 0, then check reference controller, online experience and paired_sft_enabled=false.
+Read the local memory index and inspect tool contracts. The simulator is initially idle: call start_rollout(row=0), then poll get_rollout_status until the interactive simulator is ready. Only then call get_robot_info, observe_current or other live-state tools. Check reference controller, online experience and paired_sft_enabled=false.
 For every position trial, restore_to_frame(source=protocol.source, frame=protocol.frame), verify physical_state_matches and controller_targets_match and check the right wrist against start_xyz/quat_wxyz. exact_restore remains false; report this limit.
 Inspect robot/tool contracts and current scene geometry. Confirm clearance for the entire target range and waist sweep before motion. Read-only FK/IK is allowed. Stop on invalid geometry, restoration mismatch, fall, guard, error, or out-of-range target; preserve unfinished trials.
 For each position trial call right move_eef_to ONCE at xyz/quat_wxyz, steps=120, compensate_tracking=false, reference_seed_path=protocol.reference_seed. Verify replay and seed_vla_queries=0. Never add steps or reach_eef corrections.
@@ -172,6 +177,15 @@ def run(config: dict) -> int:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         output = root / uuid.uuid4().hex
         output.mkdir()
+        memory = output / "memory"
+        memory.mkdir()
+        (memory / "MEMORY.md").write_text(
+            "# Experience collection\n\n"
+            "This run has no published task-memory leaves. Follow protocol.json "
+            "for the bounded collection plan. Controller response samples are "
+            "stored in the configured SQLite ledger; this index contains no "
+            "calibration results.\n"
+        )
         (output / "protocol.json").write_text(json.dumps(plan, indent=2))
         (output / "requested-task.txt").write_text(prompt)
         receipt = {

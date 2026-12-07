@@ -106,3 +106,22 @@ def test_station_paths_and_launch_stay_local(tmp_path):
         assert args[args.index(option) + 1] == value
     assert "--sim-paired-sft-dir" not in args
     assert args[args.index("--memory-dir") + 1] == str(tmp_path / "unique-run/memory")
+
+
+def test_station_preserves_virtual_environment_interpreters(tmp_path):
+    template = Path("deployment/g1-experience/station.example.json")
+    config_file = tmp_path / "station.json"
+    config_file.write_text(template.read_text())
+    system_python = tmp_path / "system-python"
+    system_python.touch()
+    for name in ("zerohlm-sim", "zerohlm-policy"):
+        interpreter = tmp_path / "envs" / name / "bin/python"
+        interpreter.parent.mkdir(parents=True)
+        interpreter.symlink_to(system_python)
+    config = load_config(config_file)
+    for key, name in (
+        ("sim_python", "zerohlm-sim"),
+        ("policy_python", "zerohlm-policy"),
+    ):
+        assert config[key] == str(tmp_path / "envs" / name / "bin/python")
+        assert Path(config[key]).is_symlink()
