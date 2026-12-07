@@ -24,6 +24,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -70,6 +71,34 @@ def prepare(config: dict) -> tuple[dict, str]:
         walk_assets=config["walk_assets"],
         record_analysis=True,
     ).validate()
+    with tempfile.TemporaryDirectory(prefix="g1-station-check-") as temporary:
+        preflight = subprocess.run(
+            [
+                config["sim_python"],
+                str(Path(config["zerohlm_root"]) / "scripts/start_client.py"),
+                "--task",
+                "task1",
+                "--python",
+                config["sim_python"],
+                "--output",
+                str(Path(temporary) / "episode"),
+                "--row-start",
+                "0",
+                "--row-count",
+                "1",
+                "--check",
+            ],
+            cwd=config["zerohlm_root"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    if preflight.returncode:
+        raise ValueError(
+            "Zero-HLM input validation failed: "
+            + (preflight.stderr or preflight.stdout).strip()
+        )
     from robots.g1_sim.state_restore import load_prefix
 
     plan = json.loads(Path(config["plan"]).read_text())
