@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field
 
 from robots.g1_sim.action_admission import PHYSICS_COMMANDS
 from rpent.dashboard.events import DashboardEventSink
@@ -171,12 +173,16 @@ class G1SimToolkit(Toolkit):
 
     @tool(readonly=True)
     def get_scene_state(
-        self, name_filter: str = "table", max_results: int = 20, prim_path: str = ""
+        self,
+        name_filter: str = "table",
+        max_results: Annotated[int, Field(ge=1, le=100)] = 20,
+        prim_path: str = "",
     ) -> ToolResult:
         """Read same-frame physics poses and identified local geometry bounds.
 
         prim_path selects an exact USD root and its boundable descendants; otherwise
         name_filter selects all matching names. Inspect ambiguous_name and truncated.
+        max_results must be 1..100; narrow the filter or prim_path if truncated.
         Dynamic bounds require an exact physics body mapping. Geometry includes full
         local transforms and scale, but contact and whole swept clearance stay unknown.
         The query does not step physics. World units are meters, quaternions wxyz.

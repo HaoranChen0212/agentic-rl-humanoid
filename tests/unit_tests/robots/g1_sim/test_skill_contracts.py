@@ -24,6 +24,24 @@ from tests.unit_tests.robots.g1_sim.test_exploration import SimulatorRPC, build,
 from tests.unit_tests.robots.g1_sim.test_repair_skills import saved_attribution
 
 
+def test_scene_query_contract_exposes_and_enforces_result_limit(tmp_path):
+    rpc = SimulatorRPC()
+    tk = build(tmp_path, rpc)
+    try:
+        contract = tk.execute_tool(
+            "get_tool_contract", {"name": "get_scene_state"}
+        ).data["tools"][0]
+        limit = contract["input_schema"]["properties"]["max_results"]
+        assert (limit["minimum"], limit["maximum"]) == (1, 100)
+        calls = len(rpc.calls)
+        for invalid in (0, 101, 200):
+            assert tk.execute_tool("get_scene_state", {"max_results": invalid}).is_error
+        assert len(rpc.calls) == calls
+        assert not tk.execute_tool("get_scene_state", {"max_results": 100}).is_error
+    finally:
+        tk.close()
+
+
 def test_behavior_and_tool_contracts_use_registered_interfaces_without_motion(tmp_path):
     rpc = SimulatorRPC()
     tk = build(tmp_path, rpc)
