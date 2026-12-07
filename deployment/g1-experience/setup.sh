@@ -47,7 +47,7 @@ case "$mode" in
     "$sim" -m pip install --no-deps -e "$station_root/IsaacLab/source/isaaclab"
     "$sim" -m pip install --no-deps -e "$station_root/Zero-HLM"
     "$sim" -m pip install --no-deps --no-build-isolation "$station_root/Zero-HLM/third_party/diff-surfel-rasterization" "$station_root/Zero-HLM/third_party/simple-knn"
-    "$policy" "$station_root/Zero-HLM/scripts/setup_groot.py" --python "$policy"
+    "$policy" "$station_root/Zero-HLM/scripts/setup_groot.py" --python "$policy" --check
     "$sim" -c 'import torch, pinocchio, pink, onnxruntime, diff_surfel_rasterization, simple_knn._C; print("simulator dependencies imported")'
     ;;
   *) echo 'Expected sources or envs' >&2; exit 2 ;;
