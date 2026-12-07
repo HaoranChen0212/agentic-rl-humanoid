@@ -104,8 +104,8 @@ def prepare(config: dict) -> tuple[dict, str]:
     plan = json.loads(Path(config["plan"]).read_text())
     if plan["eef_steps"] != 120 or plan["waist_steps"] != 80:
         raise ValueError("Expected 120 EEF steps and 80 waist steps for this protocol")
-    if len(plan["position_trials"]) + len(plan["waist_trials"]) > 98:
-        raise ValueError("Expected at most 98 independently restored trials")
+    if not 1 <= len(plan["position_trials"]) + len(plan["waist_trials"]) <= 98:
+        raise ValueError("Expected 1..98 independently restored trials")
     positions, waists = len(plan["position_trials"]), len(plan["waist_trials"])
     expected_budget = {
         "max_restores": positions + waists,
@@ -234,6 +234,128 @@ def run(config: dict) -> int:
         return status
 
 
+def split_plan(plan: dict) -> list[dict]:
+    """Keep trial order and horizons while limiting each planner to four trials."""
+    trials = [("position_trials", p) for p in plan["position_trials"]] + [
+        ("waist_trials", w) for w in plan["waist_trials"]
+    ]
+    batches = []
+    for offset in range(0, len(trials), 4):
+        batch = {**plan, "position_trials": [], "waist_trials": []}
+        for kind, trial in trials[offset : offset + 4]:
+            batch[kind].append(trial)
+        positions, waists = len(batch["position_trials"]), len(batch["waist_trials"])
+        batch["budget"] = {
+            "max_restores": positions + waists,
+            "max_eef_calls": positions + 2 * waists,
+            "max_waist_calls": waists,
+            "max_control_steps": 120 * positions + 320 * waists,
+        }
+        batches.append(batch)
+    return batches
+
+
+def collection_completion(output: Path, plan: dict) -> dict:
+    """Check numerical action and cleanup artifacts before starting another batch."""
+    actions = [
+        json.loads(path.read_text())
+        for path in sorted(output.glob("episodes/*/attempt_*/action_*/result.json"))
+    ]
+    restores = [
+        json.loads(path.read_text())
+        for path in output.glob("episodes/*/attempt_*/restore-progress.json")
+    ]
+    statuses = [
+        json.loads(path.read_text()) for path in output.glob("episodes/*/status.json")
+    ]
+    eef = [action for action in actions if "eef_response" in action]
+    waist = [action for action in actions if "eef_response" not in action]
+    counts = {
+        "max_restores": len(restores),
+        "max_eef_calls": len(eef),
+        "max_waist_calls": len(waist),
+        "max_control_steps": sum(action["executed_steps"] for action in actions),
+    }
+    checks = {
+        "budget_complete": counts == plan["budget"],
+        "restores_match": bool(restores)
+        and all(
+            r.get("done", False)
+            and r["current_frame"] == plan["frame"]
+            and r["physical_state_matches"]
+            and r["controller"]["controller_targets_match"]
+            for r in restores
+        ),
+        "eef_saved": all(
+            a["executed_steps"] == 120
+            and a["eef_response"]["saved"]
+            and a["eef_response"]["eligible"]
+            and a["reference_seed_source"] == "replay"
+            for a in eef
+        ),
+        "eef_goals": [a["eef_response"]["desired_xyz"] for a in eef]
+        == [p["xyz"] for p in plan["position_trials"]]
+        + [
+            xyz
+            for w in plan["waist_trials"]
+            for xyz in (w["primer_xyz"], w["goal_xyz"])
+        ]
+        and all(
+            a["eef_response"]["compensate_tracking"] is False
+            and a["eef_response"]["command_xyz"] == a["eef_response"]["desired_xyz"]
+            for a in eef
+        ),
+        "waist_reference": all(
+            a["executed_steps"] == 80 and a["reference_seed_source"] == "previous_tool"
+            for a in waist
+        ),
+        "actions_stable": all(
+            not a["state"]["fall"]
+            and a["state"]["terminal_reason"] != "error"
+            and not a["balance"]["stop_reason"]
+            and a["seed_vla_queries"] == 0
+            for a in actions
+        ),
+        "cleanup_complete": bool(statuses)
+        and all(s.get("cleanup_complete") is True for s in statuses),
+    }
+    return {"complete": all(checks.values()), "counts": counts, "checks": checks}
+
+
+def run_batches(config: dict) -> int:
+    """Run short native sessions sequentially and stop on incomplete collection."""
+    plan, _ = prepare(config)
+    batches = split_plan(plan)
+    root = Path(config["output"])
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".collection.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        queue = root / ("queue_" + uuid.uuid4().hex)
+        queue.mkdir()
+        (queue / "protocol.json").write_text(json.dumps(plan, indent=2))
+        progress = {"complete": False, "planned_batches": len(batches), "batches": []}
+        for index, batch in enumerate(batches, 1):
+            path = queue / f"batch_{index:03}.json"
+            path.write_text(json.dumps(batch, indent=2))
+            batch_root = queue / f"batch_{index:03}"
+            batch_config = {**config, "plan": str(path), "output": str(batch_root)}
+            progress["active_batch"] = index
+            (queue / "collection.json").write_text(json.dumps(progress, indent=2))
+            status = run(batch_config)
+            output = next(batch_root.glob("*/station.json")).parent
+            result = collection_completion(output, batch)
+            progress["batches"].append(
+                {"output": str(output), "returncode": status, **result}
+            )
+            (queue / "collection.json").write_text(json.dumps(progress, indent=2))
+            if status or not result["complete"]:
+                return status or 2
+        progress["complete"] = True
+        progress["active_batch"] = None
+        (queue / "collection.json").write_text(json.dumps(progress, indent=2))
+        return 0
+
+
 def main() -> None:
     """Check a station configuration or start a bounded native collection run."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -249,13 +371,14 @@ def main() -> None:
                     "ready": True,
                     "gpu_started": False,
                     "trials": len(plan["position_trials"]) + len(plan["waist_trials"]),
+                    "planner_sessions": len(split_plan(plan)),
                     "experience": config["experience"],
                 },
                 indent=2,
             )
             + "\n"
         )
-    raise SystemExit(run(config))
+    raise SystemExit(run_batches(config))
 
 
 if __name__ == "__main__":

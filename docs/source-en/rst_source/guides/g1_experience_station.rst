@@ -58,7 +58,7 @@ Edit ``station.json``: ``root`` and ``plan`` are relative to the configuration f
    source RPent/.venv/bin/activate
    python -m robots.g1_sim.experience_station station.json --prepare-only
 
-The preparation check validates task and scene manifests, required files and the saved recording without starting the GPU. Expect ``ready: true`` and ``gpu_started: false``.
+The preparation check validates task and scene manifests, required files and the saved recording without starting the GPU. Expect ``ready: true`` and ``gpu_started: false``. It also reports the number of planner sessions.
 
 Collect a Bounded Batch
 -----------------------
@@ -71,9 +71,11 @@ After preparation succeeds and planner authentication is ready, start one batch:
 
 The supplied plan restores the same frame independently for 12 position trials and six waist trials. Each EEF call uses 120 steps. Each waist trial has a 120-step primer, an 80-step waist rotation and a 120-step return to the fixed world EEF goal. The complete batch has 24 EEF calls and six waist calls, totaling 3,360 intervention steps. Restoration replay is additional work. The planner checks clearance and restoration before motion and stops on a fall, guard, error or invalid target.
 
-Samples accumulate in ``experience/eef-responses.sqlite3``. Each run gets a unique directory under ``experience/runs/`` with its frozen protocol, requested task, launch receipt, numerical action artifacts and exit status. The launcher locks this output root against another station launcher.
+The launcher splits the plan into five native planner sessions, with at most four trials per session, to limit conversation growth. Sessions run sequentially and share ``experience/eef-responses.sqlite3``. Each launch creates a unique queue directory under ``experience/runs/`` and saves separate records for each session. The launcher locks the output root to prevent another batch from using it at the same time.
 
-A planner exit code alone does not establish complete collection or native task success. On each additional machine, run one bounded native batch and inspect its results before collecting more samples. Repeating the same plan measures repeat variation; expand the plan's valid targets to gain coverage.
+Check ``collection.json`` in the queue directory for batch progress. Before starting the next session, the launcher verifies action counts, steps and EEF goals, and checks that samples were saved, restoration succeeded and cleanup finished. If collection is incomplete, the queue stops with a nonzero exit code. After an interruption, use a separate plan for unfinished trials and retain the original records.
+
+A planner exit code alone does not establish complete collection or native task success. On each additional machine, inspect the first batch's results before collecting more samples. Repeat the same plan to measure variation between runs; add valid targets to broaden coverage.
 
 Collection uses ``compensate_tracking=false`` to measure the controller's direct response. Later EEF calls with compensation enabled consume matching records automatically. Waist effects enter those records through the measured robot state before the EEF call. This does not train a separate waist controller. SFT export is disabled, and run memory stays local.
 
